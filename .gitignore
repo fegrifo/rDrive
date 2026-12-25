@@ -1,0 +1,10 @@
+/target/
+**/*.rs.bk
+*.swp
+*.swo
+.env
+credentials.json
+config.toml
+*.db
+*.db-wal
+*.db-shm

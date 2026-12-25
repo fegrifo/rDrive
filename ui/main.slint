@@ -1,0 +1,942 @@
+import { Button, VerticalBox, HorizontalBox, ScrollView, Switch, ComboBox, CheckBox, LineEdit } from "std-widgets.slint";
+
+export struct ActivityItem {
+    name: string,
+    rel-path: string,
+    status: string,
+    kind: string,
+}
+
+export struct DuplicateRow {
+    group-id: string,
+    group-header: string,
+    inode: int,
+    drive-id: string,
+    rel-path: string,
+    mtime-label: string,
+    keep: bool,
+}
+
+component RadioCard inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> selected;
+    callback clicked();
+
+    background: selected ? #2a324b : #252637;
+    border-radius: 10px;
+    border-width: selected ? 1.5px : 1px;
+    border-color: selected ? #89b4fa : #3b3d54;
+    height: 58px;
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalBox {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        alignment: start;
+
+        // Radio indicator
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: 2px;
+            border-color: selected ? #89b4fa : #6c7086;
+            background: transparent;
+            y: (parent.height - self.height) / 2;
+
+            if selected : Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: #89b4fa;
+                x: 5px;
+                y: 5px;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: #cdd6f4;
+                font-size: 13px;
+                font-weight: 600;
+            }
+            Text {
+                text: root.subtitle;
+                color: #a6adc8;
+                font-size: 11px;
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "rDrive";
+    icon: @image-url("../assets/gdrive-fuse.svg");
+    width: 380px;
+    height: 520px;
+    background: #181825;
+
+    // 0 = Login, 1 = Painel Principal, 2 = Preferências
+    in-out property <int> current-page: 0;
+    in-out property <bool> is-busy: false;
+    in-out property <bool> sync-paused: false;
+    in-out property <bool> sync-active: false;
+    in-out property <float> sync-progress: 0.0;
+    in-out property <string> sync-status: "Tudo atualizado";
+
+    in-out property <string> account-email: "";
+    in-out property <string> account-initial: "G";
+    in-out property <float> storage-used-ratio: 0.0;
+    in-out property <string> storage-label: "0 GB de 15 GB usados";
+
+    in-out property <string> mount-path: "~/GoogleDrive";
+    in-out property <string> data-cache-usage: "0.00 GB";
+    in-out property <string> thumbnails-cache-usage: "0.00 GB";
+    in-out property <string> total-cache-usage: "0.00 GB";
+    // Dias que um arquivo permanece offline antes de ser removido do cache (0 = sem limite)
+    in-out property <int> offline-ttl-days: 7;
+    // 0 = KeepBoth, 1 = LocalWins, 2 = RemoteWins
+    in-out property <int> conflict-policy: 0;
+    // 0 = Streaming (sob demanda), 1 = Espelhar (offline)
+    in-out property <int> sync-mode: 0;
+    in-out property <bool> autostart-enabled: false;
+    in-out property <bool> has-oauth-credentials: false;
+    in-out property <bool> show-oauth-setup: false;
+    in-out property <string> oauth-client-id-input: "";
+    in-out property <string> oauth-client-secret-input: "";
+    in-out property <string> login-error: "";
+
+    in-out property <[ActivityItem]> recent-items: [];
+    in-out property <[DuplicateRow]> duplicate-rows: [];
+    in-out property <string> duplicates-summary: "";
+    in-out property <string> duplicates-status: "";
+
+    // i18n properties (populated from src/i18n.rs for 10 languages)
+    in-out property <[string]> language-options: ["English", "中文", "हिन्दी", "Español", "Français", "العربية", "বাংলা", "Português", "Русский", "Bahasa Indonesia"];
+    in-out property <int> selected-language-index: 0;
+    in-out property <string> tr-login-subtitle: "Your cloud on demand, mounted directly in your Linux file explorer — fast, light, and built in Rust.";
+    in-out property <string> tr-sign-in: "Sign in with Google";
+    in-out property <string> tr-signing-in: "Opening browser...";
+    in-out property <string> tr-recent-activity: "Recent activity";
+    in-out property <string> tr-no-activity: "No recent activity yet.";
+    in-out property <string> tr-pause: "Pause";
+    in-out property <string> tr-resume: "Resume";
+    in-out property <string> tr-back: "← Back";
+    in-out property <string> tr-preferences: "Preferences";
+    in-out property <string> tr-sync-mode: "Sync mode";
+    in-out property <string> tr-streaming-title: "Stream files (On demand)";
+    in-out property <string> tr-streaming-sub: "Saves disk space; downloads files only when opened";
+    in-out property <string> tr-mirror-title: "Mirror files (Keep all offline)";
+    in-out property <string> tr-mirror-sub: "Keeps a full local copy of all your files";
+    in-out property <string> tr-offline-ttl: "Keep offline files for";
+    in-out property <string> tr-ttl-1d: "1 day";
+    in-out property <string> tr-ttl-7d: "7 days";
+    in-out property <string> tr-ttl-30d: "30 days";
+    in-out property <string> tr-ttl-always: "Always";
+    in-out property <string> tr-mount-folder: "Mounted folder:";
+    in-out property <string> tr-data-cache: "Data cache (files):";
+    in-out property <string> tr-thumb-cache: "Thumbnails cache:";
+    in-out property <string> tr-total-cache: "Total on disk:";
+    in-out property <string> tr-clear-cache: "Clear cache";
+    in-out property <string> tr-autostart: "Start automatically with system";
+    in-out property <string> tr-language: "Language";
+    in-out property <string> tr-disconnect: "Disconnect account";
+    in-out property <string> tr-disconnecting: "Disconnecting...";
+
+    callback connect-clicked();
+    callback save-and-connect-clicked(string, string);
+    callback open-google-console-step(int);
+    callback disconnect-clicked();
+    callback open-folder-clicked();
+    callback open-activity-item(string);
+    callback set-sync-mode(int);
+    callback set-offline-ttl(int);
+    callback set-conflict-policy(int);
+    callback set-language(int);
+    callback clear-cache-clicked();
+    callback toggle-autostart(bool);
+    callback toggle-pause-sync();
+    callback open-duplicates-clicked();
+    callback select-duplicate-preset(int);
+    callback toggle-duplicate-keep(int);
+    callback trash-unselected-duplicates();
+
+    // =========================================================================
+    // TELA 1: LOGIN (com configuração OAuth guiada inline, zero telas extras)
+    // =========================================================================
+    if current-page == 0 : ScrollView {
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    source: @image-url("../assets/gdrive-fuse.svg");
+                    width: 64px;
+                    height: 64px;
+                }
+            }
+
+            Text {
+                text: "rDrive";
+                color: #cdd6f4;
+                font-size: 20px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+
+            Text {
+                text: tr-login-subtitle;
+                color: #a6adc8;
+                font-size: 12px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+
+            if has-oauth-credentials && !show-oauth-setup : VerticalLayout {
+                spacing: 8px;
+                Button {
+                    text: is-busy ? tr-signing-in : tr-sign-in;
+                    primary: true;
+                    enabled: !is-busy;
+                    height: 40px;
+                    clicked => { root.connect-clicked(); }
+                }
+                Button {
+                    text: "Alterar Client ID / Secret";
+                    height: 28px;
+                    clicked => { root.show-oauth-setup = true; }
+                }
+            }
+
+            if !has-oauth-credentials || show-oauth-setup : Rectangle {
+                background: #1e1e2e;
+                border-radius: 10px;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 8px;
+
+                    Text {
+                        text: "Configuração rápida da API (1x)";
+                        color: #cdd6f4;
+                        font-size: 12.5px;
+                        font-weight: 700;
+                    }
+
+                    Text {
+                        text: "1) Crie um projeto novo ('rDrive'), 2) ative a Drive API nele, 3) em Clientes crie uma chave 'App para computador' e cole abaixo:";
+                        color: #a6adc8;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Button {
+                            text: "1. Criar Projeto";
+                            height: 26px;
+                            clicked => { root.open-google-console-step(1); }
+                        }
+                        Button {
+                            text: "2. Ativar API";
+                            height: 26px;
+                            clicked => { root.open-google-console-step(2); }
+                        }
+                        Button {
+                            text: "3. OAuth & Chave";
+                            height: 26px;
+                            clicked => { root.open-google-console-step(3); }
+                        }
+                    }
+
+                    LineEdit {
+                        placeholder-text: "Cole o Client ID (.apps.googleusercontent.com)";
+                        text <=> root.oauth-client-id-input;
+                    }
+
+                    LineEdit {
+                        placeholder-text: "Cole o Client Secret (opcional se PKCE puro)";
+                        text <=> root.oauth-client-secret-input;
+                        input-type: password;
+                    }
+
+                    Button {
+                        text: is-busy ? tr-signing-in : "Salvar e Entrar com Google";
+                        primary: true;
+                        enabled: !is-busy && root.oauth-client-id-input != "";
+                        height: 36px;
+                        clicked => {
+                            root.save-and-connect-clicked(root.oauth-client-id-input, root.oauth-client-secret-input);
+                        }
+                    }
+                }
+            }
+
+            if login-error != "" : Text {
+                text: login-error;
+                color: #f38ba8;
+                font-size: 11.5px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    // =========================================================================
+    // TELA 2: PAINEL PRINCIPAL
+    // =========================================================================
+    if current-page == 1 : VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        // Top Bar: Avatar + Email + Storage + Actions
+        Rectangle {
+            background: #1e1e2e;
+            border-radius: 12px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        // Avatar Circle
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: #89b4fa;
+                            Text {
+                                text: account-initial;
+                                color: #11111b;
+                                font-size: 16px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: account-email;
+                                color: #cdd6f4;
+                                font-size: 13px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: storage-label;
+                                color: #a6adc8;
+                                font-size: 11px;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button {
+                            text: "📁";
+                            width: 34px;
+                            height: 34px;
+                            clicked => { root.open-folder-clicked(); }
+                        }
+                        Button {
+                            text: "⚙";
+                            width: 34px;
+                            height: 34px;
+                            clicked => { root.current-page = 2; }
+                        }
+                    }
+                }
+
+                // Storage Progress Bar
+                Rectangle {
+                    height: 5px;
+                    border-radius: 2.5px;
+                    background: #313244;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        height: 5px;
+                        border-radius: 2.5px;
+                        width: parent.width * Math.clamp(storage-used-ratio, 0.0, 1.0);
+                        background: storage-used-ratio > 0.85 ? #f38ba8 : #89b4fa;
+                    }
+                }
+            }
+        }
+
+        // Live Sync Status Banner
+        Rectangle {
+            background: #1e1e2e;
+            border-radius: 10px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            y: (parent.height - self.height) / 2;
+                            background: sync-paused ? #f9e2af : (sync-active ? #89b4fa : #a6e3a1);
+                        }
+                        Text {
+                            text: sync-status;
+                            color: #cdd6f4;
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Button {
+                        text: sync-paused ? tr-resume : tr-pause;
+                        height: 24px;
+                        clicked => { root.toggle-pause-sync(); }
+                    }
+                }
+
+                if sync-active : Rectangle {
+                    height: 4px;
+                    border-radius: 2px;
+                    background: #313244;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        height: 4px;
+                        border-radius: 2px;
+                        width: parent.width * Math.clamp(sync-progress, 0.0, 1.0);
+                        background: #a6e3a1;
+                    }
+                }
+            }
+        }
+
+        // Section Header: Atividade Recente
+        Text {
+            text: tr-recent-activity;
+            color: #a6adc8;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        // Scrollable Recent Activity List
+        Rectangle {
+            background: #1e1e2e;
+            border-radius: 12px;
+            vertical-stretch: 1;
+
+            if recent-items.length == 0 : VerticalLayout {
+                alignment: center;
+                padding: 20px;
+                Text {
+                    text: tr-no-activity;
+                    color: #6c7086;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if recent-items.length > 0 : ScrollView {
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 4px;
+
+                    for item in recent-items : Rectangle {
+                        height: 46px;
+                        border-radius: 8px;
+                        background: item-touch.has-hover ? #313244 : transparent;
+
+                        item-touch := TouchArea {
+                            clicked => { root.open-activity-item(item.rel-path); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 10px;
+
+                            Rectangle {
+                                width: 30px;
+                                height: 30px;
+                                border-radius: 6px;
+                                background: #313244;
+                                y: (parent.height - self.height) / 2;
+                                Text {
+                                    text: item.kind;
+                                    color: #89b4fa;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: item.name;
+                                    color: #cdd6f4;
+                                    font-size: 12.5px;
+                                    font-weight: 500;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: item.status;
+                                    color: #a6adc8;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // TELA 3: PREFERÊNCIAS
+    // =========================================================================
+    if current-page == 2 : ScrollView {
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: start;
+                Button {
+                    text: tr-back;
+                    height: 30px;
+                    clicked => { root.current-page = 1; }
+                }
+                Text {
+                    text: tr-preferences;
+                    color: #cdd6f4;
+                    font-size: 16px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: tr-sync-mode;
+                color: #a6adc8;
+                font-size: 12px;
+                font-weight: 600;
+            }
+
+            RadioCard {
+                title: tr-streaming-title;
+                subtitle: tr-streaming-sub;
+                selected: sync-mode == 0;
+                clicked => {
+                    sync-mode = 0;
+                    root.set-sync-mode(0);
+                }
+            }
+
+            RadioCard {
+                title: tr-mirror-title;
+                subtitle: tr-mirror-sub;
+                selected: sync-mode == 1;
+                clicked => {
+                    sync-mode = 1;
+                    root.set-sync-mode(1);
+                }
+            }
+
+            // Tempo de permanência offline (TTL)
+            Text {
+                text: tr-offline-ttl;
+                color: #a6adc8;
+                font-size: 12px;
+                font-weight: 600;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    text: tr-ttl-1d;
+                    primary: offline-ttl-days == 1;
+                    height: 28px;
+                    clicked => {
+                        offline-ttl-days = 1;
+                        root.set-offline-ttl(1);
+                    }
+                }
+                Button {
+                    text: tr-ttl-7d;
+                    primary: offline-ttl-days == 7;
+                    height: 28px;
+                    clicked => {
+                        offline-ttl-days = 7;
+                        root.set-offline-ttl(7);
+                    }
+                }
+                Button {
+                    text: tr-ttl-30d;
+                    primary: offline-ttl-days == 30;
+                    height: 28px;
+                    clicked => {
+                        offline-ttl-days = 30;
+                        root.set-offline-ttl(30);
+                    }
+                }
+                Button {
+                    text: tr-ttl-always;
+                    primary: offline-ttl-days == 0;
+                    height: 28px;
+                    clicked => {
+                        offline-ttl-days = 0;
+                        root.set-offline-ttl(0);
+                    }
+                }
+            }
+
+            // Cache & Mount Point Box (Dados vs Miniaturas em GB)
+            Rectangle {
+                background: #1e1e2e;
+                border-radius: 10px;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: tr-mount-folder;
+                            color: #a6adc8;
+                            font-size: 12px;
+                        }
+                        Text {
+                            text: mount-path;
+                            color: #89b4fa;
+                            font-size: 12px;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: tr-data-cache;
+                            color: #a6adc8;
+                            font-size: 12px;
+                        }
+                        Text {
+                            text: data-cache-usage;
+                            color: #cdd6f4;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: tr-thumb-cache;
+                            color: #a6adc8;
+                            font-size: 12px;
+                        }
+                        Text {
+                            text: thumbnails-cache-usage;
+                            color: #cdd6f4;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text {
+                            text: tr-total-cache + " " + total-cache-usage;
+                            color: #a6e3a1;
+                            font-size: 12px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            text: tr-clear-cache;
+                            height: 28px;
+                            clicked => { root.clear-cache-clicked(); }
+                        }
+                    }
+                }
+            }
+
+            // Conflict Policy Selector
+            Text {
+                text: "Conflitos (edição offline + nuvem)";
+                color: #a6adc8;
+                font-size: 12px;
+                font-weight: 600;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    text: "Manter ambos";
+                    primary: conflict-policy == 0;
+                    height: 28px;
+                    clicked => {
+                        conflict-policy = 0;
+                        root.set-conflict-policy(0);
+                    }
+                }
+                Button {
+                    text: "Local vence";
+                    primary: conflict-policy == 1;
+                    height: 28px;
+                    clicked => {
+                        conflict-policy = 1;
+                        root.set-conflict-policy(1);
+                    }
+                }
+                Button {
+                    text: "Nuvem vence";
+                    primary: conflict-policy == 2;
+                    height: 28px;
+                    clicked => {
+                        conflict-policy = 2;
+                        root.set-conflict-policy(2);
+                    }
+                }
+            }
+
+            // Duplicate Finder Button
+            Button {
+                text: "Procurar arquivos duplicados (MD5)";
+                height: 34px;
+                clicked => {
+                    root.current-page = 3;
+                    root.open-duplicates-clicked();
+                }
+            }
+
+            // Language Selector
+            Rectangle {
+                background: #1e1e2e;
+                border-radius: 10px;
+                height: 46px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    alignment: space-between;
+                    Text {
+                        text: tr-language;
+                        color: #cdd6f4;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    ComboBox {
+                        model: root.language-options;
+                        current-index <=> root.selected-language-index;
+                        width: 170px;
+                        selected(val) => { root.set-language(root.selected-language-index); }
+                    }
+                }
+            }
+
+            // Autostart Toggle
+            Rectangle {
+                background: #1e1e2e;
+                border-radius: 10px;
+                height: 44px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    alignment: space-between;
+                    Text {
+                        text: tr-autostart;
+                        color: #cdd6f4;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                    }
+                    Switch {
+                        checked <=> root.autostart-enabled;
+                        toggled => { root.toggle-autostart(self.checked); }
+                    }
+                }
+            }
+
+            // Red Disconnect Button
+            Rectangle {
+                height: 38px;
+                border-radius: 8px;
+                background: disconnect-touch.has-hover ? #e64553 : #d20f39;
+                opacity: is-busy ? 0.6 : 1.0;
+
+                disconnect-touch := TouchArea {
+                    enabled: !is-busy;
+                    clicked => { root.disconnect-clicked(); }
+                }
+
+                Text {
+                    text: is-busy ? tr-disconnecting : tr-disconnect;
+                    color: #ffffff;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // TELA 4: ARQUIVOS DUPLICADOS (MD5 + SIZE)
+    // =========================================================================
+    if current-page == 3 : VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Button {
+                text: tr-back;
+                height: 30px;
+                clicked => { root.current-page = 2; }
+            }
+            Text {
+                text: "Arquivos duplicados";
+                color: #cdd6f4;
+                font-size: 16px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+
+        if duplicates-summary != "" : Text {
+            text: duplicates-summary;
+            color: #a6adc8;
+            font-size: 11.5px;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            Button {
+                text: "Manter mais recente";
+                height: 26px;
+                clicked => { root.select-duplicate-preset(0); }
+            }
+            Button {
+                text: "Manter mais antigo";
+                height: 26px;
+                clicked => { root.select-duplicate-preset(1); }
+            }
+            Button {
+                text: "Menor caminho";
+                height: 26px;
+                clicked => { root.select-duplicate-preset(2); }
+            }
+        }
+
+        Rectangle {
+            background: #1e1e2e;
+            border-radius: 10px;
+            vertical-stretch: 1;
+
+            if duplicate-rows.length == 0 : VerticalLayout {
+                alignment: center;
+                padding: 20px;
+                Text {
+                    text: "Nenhum arquivo duplicado encontrado no Drive.";
+                    color: #6c7086;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if duplicate-rows.length > 0 : ScrollView {
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+
+                    for row[idx] in duplicate-rows : VerticalLayout {
+                        spacing: 4px;
+
+                        if row.group-header != "" : Text {
+                            text: row.group-header;
+                            color: #89b4fa;
+                            font-size: 11.5px;
+                            font-weight: 700;
+                        }
+
+                        Rectangle {
+                            background: #252637;
+                            border-radius: 8px;
+                            height: 44px;
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 8px;
+
+                                CheckBox {
+                                    checked: row.keep;
+                                    toggled => { root.toggle-duplicate-keep(idx); }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 1px;
+                                    Text {
+                                        text: row.rel-path;
+                                        color: row.keep ? #a6e3a1 : #f38ba8;
+                                        font-size: 11.5px;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: (row.keep ? "Manter • " : "Lixeira • ") + row.mtime-label;
+                                        color: #a6adc8;
+                                        font-size: 10px;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if duplicates-status != "" : Text {
+            text: duplicates-status;
+            color: #f9e2af;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+
+        Button {
+            text: is-busy ? "Movendo para lixeira..." : "Mover não marcados para Lixeira";
+            enabled: !is-busy && duplicate-rows.length > 0;
+            height: 36px;
+            clicked => { root.trash-unselected-duplicates(); }
+        }
+    }
+}

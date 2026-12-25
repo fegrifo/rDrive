@@ -1,0 +1,45 @@
+[package]
+name = "rdrive"
+version = "0.1.0"
+edition = "2024"
+description = "rDrive — Sua nuvem sob demanda, montada direto no explorador de arquivos do Linux. Rápido, leve e feito em Rust."
+
+[dependencies]
+# Async runtime & HTTP
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+
+# CLI, config & serialization
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+dirs = "6"
+url = "2"
+
+# Error handling & logging
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Auth: OAuth2 PKCE & Secret Service
+oauth2 = "4"
+keyring = { version = "3", features = ["linux-native-async-persistent", "crypto-rust"] }
+open = "5"
+
+# UI & System Tray
+slint = "1.9"
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+
+# Storage, FUSE & Thumbnails
+rusqlite = { version = "0.32", features = ["bundled"] }
+fuser = { version = "0.15", default-features = false }
+image = "0.25"
+png = "0.17"
+md-5 = "0.10"
+hex = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
+
+[build-dependencies]
+slint-build = "1.9"
