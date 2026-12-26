@@ -81,21 +81,6 @@ impl Tray for GdriveTray {
             }
             .into(),
             StandardItem {
-                label: "Mostrar janela".to_string(),
-                activate: Box::new(|tray: &mut Self| {
-                    let weak = tray.state.window.clone();
-                    let vis = tray.state.window_visible.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(win) = weak.upgrade() {
-                            let _ = win.show();
-                            vis.store(true, Ordering::SeqCst);
-                        }
-                    });
-                }),
-                ..Default::default()
-            }
-            .into(),
-            StandardItem {
                 label: if paused {
                     "Retomar sincronização".to_string()
                 } else {

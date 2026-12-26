@@ -80,8 +80,8 @@ component RadioCard inherits Rectangle {
 export component MainWindow inherits Window {
     title: "rDrive";
     icon: @image-url("../assets/gdrive-fuse.svg");
-    width: 380px;
-    height: 520px;
+    width: 420px;
+    height: 540px;
     background: #181825;
 
     // 0 = Login, 1 = Painel Principal, 2 = Preferências
@@ -172,123 +172,126 @@ export component MainWindow inherits Window {
     // =========================================================================
     // TELA 1: LOGIN (com configuração OAuth guiada inline, zero telas extras)
     // =========================================================================
-    if current-page == 0 : ScrollView {
-        VerticalLayout {
-            padding: 20px;
-            spacing: 12px;
+    if current-page == 0 : VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding: 20px;
+        spacing: 12px;
+        alignment: center;
+
+        HorizontalLayout {
             alignment: center;
-
-            HorizontalLayout {
-                alignment: center;
-                Image {
-                    source: @image-url("../assets/gdrive-fuse.svg");
-                    width: 64px;
-                    height: 64px;
-                }
+            Image {
+                source: @image-url("../assets/gdrive-fuse.svg");
+                width: 60px;
+                height: 60px;
             }
+        }
 
-            Text {
-                text: "rDrive";
-                color: #cdd6f4;
-                font-size: 20px;
-                font-weight: 700;
-                horizontal-alignment: center;
+        Text {
+            text: "rDrive";
+            color: #cdd6f4;
+            font-size: 20px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: tr-login-subtitle;
+            color: #a6adc8;
+            font-size: 12px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+
+        if has-oauth-credentials && !show-oauth-setup : VerticalLayout {
+            spacing: 8px;
+            Button {
+                text: is-busy ? tr-signing-in : tr-sign-in;
+                primary: true;
+                enabled: !is-busy;
+                height: 40px;
+                clicked => { root.connect-clicked(); }
             }
-
-            Text {
-                text: tr-login-subtitle;
-                color: #a6adc8;
-                font-size: 12px;
-                wrap: word-wrap;
-                horizontal-alignment: center;
+            Button {
+                text: "Alterar Client ID / Secret";
+                height: 28px;
+                clicked => { root.show-oauth-setup = true; }
             }
+        }
 
-            if has-oauth-credentials && !show-oauth-setup : VerticalLayout {
+        if !has-oauth-credentials || show-oauth-setup : Rectangle {
+            background: #1e1e2e;
+            border-radius: 10px;
+            VerticalLayout {
+                padding: 12px;
                 spacing: 8px;
-                Button {
-                    text: is-busy ? tr-signing-in : tr-sign-in;
-                    primary: true;
-                    enabled: !is-busy;
-                    height: 40px;
-                    clicked => { root.connect-clicked(); }
+
+                Text {
+                    text: "Configuração rápida da API (1x)";
+                    color: #cdd6f4;
+                    font-size: 12.5px;
+                    font-weight: 700;
                 }
-                Button {
-                    text: "Alterar Client ID / Secret";
-                    height: 28px;
-                    clicked => { root.show-oauth-setup = true; }
+
+                Text {
+                    text: "1) Crie um projeto novo ('rDrive'), 2) ative a Drive API nele, 3) em Clientes crie uma chave 'App para computador' e cole abaixo:";
+                    color: #a6adc8;
+                    font-size: 11px;
+                    wrap: word-wrap;
                 }
-            }
 
-            if !has-oauth-credentials || show-oauth-setup : Rectangle {
-                background: #1e1e2e;
-                border-radius: 10px;
-                VerticalLayout {
-                    padding: 12px;
-                    spacing: 8px;
-
-                    Text {
-                        text: "Configuração rápida da API (1x)";
-                        color: #cdd6f4;
-                        font-size: 12.5px;
-                        font-weight: 700;
-                    }
-
-                    Text {
-                        text: "1) Crie um projeto novo ('rDrive'), 2) ative a Drive API nele, 3) em Clientes crie uma chave 'App para computador' e cole abaixo:";
-                        color: #a6adc8;
-                        font-size: 11px;
-                        wrap: word-wrap;
-                    }
-
-                    HorizontalLayout {
-                        spacing: 4px;
-                        Button {
-                            text: "1. Criar Projeto";
-                            height: 26px;
-                            clicked => { root.open-google-console-step(1); }
-                        }
-                        Button {
-                            text: "2. Ativar API";
-                            height: 26px;
-                            clicked => { root.open-google-console-step(2); }
-                        }
-                        Button {
-                            text: "3. OAuth & Chave";
-                            height: 26px;
-                            clicked => { root.open-google-console-step(3); }
-                        }
-                    }
-
-                    LineEdit {
-                        placeholder-text: "Cole o Client ID (.apps.googleusercontent.com)";
-                        text <=> root.oauth-client-id-input;
-                    }
-
-                    LineEdit {
-                        placeholder-text: "Cole o Client Secret (opcional se PKCE puro)";
-                        text <=> root.oauth-client-secret-input;
-                        input-type: password;
-                    }
-
+                HorizontalLayout {
+                    spacing: 6px;
                     Button {
-                        text: is-busy ? tr-signing-in : "Salvar e Entrar com Google";
-                        primary: true;
-                        enabled: !is-busy && root.oauth-client-id-input != "";
-                        height: 36px;
-                        clicked => {
-                            root.save-and-connect-clicked(root.oauth-client-id-input, root.oauth-client-secret-input);
-                        }
+                        text: "1. Projeto";
+                        height: 28px;
+                        horizontal-stretch: 1;
+                        clicked => { root.open-google-console-step(1); }
+                    }
+                    Button {
+                        text: "2. Ativar API";
+                        height: 28px;
+                        horizontal-stretch: 1;
+                        clicked => { root.open-google-console-step(2); }
+                    }
+                    Button {
+                        text: "3. OAuth/Chave";
+                        height: 28px;
+                        horizontal-stretch: 1;
+                        clicked => { root.open-google-console-step(3); }
+                    }
+                }
+
+                LineEdit {
+                    placeholder-text: "Cole o Client ID (.apps.googleusercontent.com)";
+                    text <=> root.oauth-client-id-input;
+                }
+
+                LineEdit {
+                    placeholder-text: "Cole o Client Secret (opcional se PKCE puro)";
+                    text <=> root.oauth-client-secret-input;
+                    input-type: password;
+                }
+
+                Button {
+                    text: is-busy ? tr-signing-in : "Salvar e Entrar com Google";
+                    primary: true;
+                    enabled: !is-busy && root.oauth-client-id-input != "";
+                    height: 36px;
+                    clicked => {
+                        root.save-and-connect-clicked(root.oauth-client-id-input, root.oauth-client-secret-input);
                     }
                 }
             }
+        }
 
-            if login-error != "" : Text {
-                text: login-error;
-                color: #f38ba8;
-                font-size: 11.5px;
-                wrap: word-wrap;
-                horizontal-alignment: center;
-            }
+        if login-error != "" : Text {
+            text: login-error;
+            color: #f38ba8;
+            font-size: 11.5px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
         }
     }
 
@@ -520,8 +523,9 @@ export component MainWindow inherits Window {
     // =========================================================================
     // TELA 3: PREFERÊNCIAS
     // =========================================================================
-    if current-page == 2 : ScrollView {
+    if current-page == 2 : prefs_scroll := ScrollView {
         VerticalLayout {
+            width: prefs_scroll.visible-width;
             padding: 14px;
             spacing: 10px;
 
@@ -872,8 +876,9 @@ export component MainWindow inherits Window {
                 }
             }
 
-            if duplicate-rows.length > 0 : ScrollView {
+            if duplicate-rows.length > 0 : dup_scroll := ScrollView {
                 VerticalLayout {
+                    width: dup_scroll.visible-width;
                     padding: 8px;
                     spacing: 6px;
 
