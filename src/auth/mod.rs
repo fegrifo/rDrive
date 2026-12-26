@@ -106,8 +106,8 @@ impl AuthManager {
         oauth_pkce::clear_credentials()
     }
 
-    /// Returns a valid `access_token`, automatically refreshing via `refresh_token`
-    /// (or launching browser PKCE login if no session exists).
+    /// Returns a valid `access_token`, refreshing silently via `refresh_token`.
+    /// Never launches a browser in the background if the 7-day token expired.
     pub async fn get_access_token(&self) -> Result<(String, Option<String>, u64)> {
         {
             let guard = self.cached.lock().await;
@@ -124,7 +124,7 @@ impl AuthManager {
             }
         }
 
-        let (fresh, expires_in) = self.acquire_fresh_token().await?;
+        let (fresh, expires_in) = self.acquire_fresh_token(false).await?;
         let mut guard = self.cached.lock().await;
         *guard = Some(fresh.clone());
         Ok((fresh.access_token, fresh.account_email, expires_in))
@@ -133,7 +133,16 @@ impl AuthManager {
     /// Acquires a token (via saved `refresh_token` or interactive browser PKCE)
     /// and validates it against Google Drive API v3.
     pub async fn check_auth(&self) -> Result<AuthCheckReport> {
-        let (tok, expires_in) = self.acquire_fresh_token().await?;
+        self.check_auth_inner(true).await
+    }
+
+    /// Validates session silently using only the stored `refresh_token` (no browser popup).
+    pub async fn check_auth_silent(&self) -> Result<AuthCheckReport> {
+        self.check_auth_inner(false).await
+    }
+
+    async fn check_auth_inner(&self, allow_interactive: bool) -> Result<AuthCheckReport> {
+        let (tok, expires_in) = self.acquire_fresh_token(allow_interactive).await?;
 
         let preview = if tok.access_token.len() > 14 {
             format!(
@@ -169,7 +178,7 @@ impl AuthManager {
         })
     }
 
-    async fn acquire_fresh_token(&self) -> Result<(CachedToken, u64)> {
+    async fn acquire_fresh_token(&self, allow_interactive: bool) -> Result<(CachedToken, u64)> {
         let creds = self
             .config
             .read()
@@ -180,9 +189,16 @@ impl AuthManager {
                 "Client ID OAuth não configurado. Configure via tela inicial, ~/.config/gdrive-fuse/credentials.json ou GDRIVE_CLIENT_ID."
             );
         };
-        let pkce_tok = oauth_pkce::get_or_login(&client_id, client_secret.as_deref())
-            .await
-            .context("OAuth2 PKCE authentication failed")?;
+        let pkce_tok = if allow_interactive {
+            oauth_pkce::get_or_login(&client_id, client_secret.as_deref())
+                .await
+                .context("OAuth2 PKCE authentication failed")?
+        } else {
+            match oauth_pkce::refresh_only(&client_id, client_secret.as_deref()).await? {
+                Some(tok) => tok,
+                None => bail!("Sessão expirada (7 dias). Clique em 'Entrar com o Google' para renovar."),
+            }
+        };
 
         let mut email = self.saved_account_email();
         if email.is_none() {

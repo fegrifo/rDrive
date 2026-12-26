@@ -542,7 +542,11 @@ pub fn run_ui(
         let policy_bg = conflict_policy.clone();
         let notify_bg = activity_notifier.clone();
         rt_handle.spawn(async move {
-            let res = auth_bg.check_auth().await;
+            let res = auth_bg.check_auth_silent().await;
+            let expired = res
+                .as_ref()
+                .err()
+                .is_some_and(|e| e.to_string().contains("Sessão expirada"));
             let _ = slint::invoke_from_event_loop({
                 let weak_ui = weak.clone();
                 move || {
@@ -550,25 +554,37 @@ pub fn run_ui(
                         match &res {
                             Ok(report) => update_window_from_auth_report(&win, report),
                             Err(e) => {
-                                win.set_sync_status(SharedString::from(format!(
-                                    "Modo offline ({e})"
-                                )));
+                                if expired {
+                                    desktop::send_sync_notification(
+                                        "Sessão do Google Drive expirou (7 dias). Clique em Entrar para renovar.",
+                                    );
+                                    win.set_login_error(SharedString::from(
+                                        "Sessão semanal expirou. Clique abaixo para renovar por mais 7 dias.",
+                                    ));
+                                    win.set_current_page(0);
+                                } else {
+                                    win.set_sync_status(SharedString::from(format!(
+                                        "Modo offline ({e})"
+                                    )));
+                                }
                             }
                         }
                     }
                 }
             });
-            run_sync_cycle(
-                &weak,
-                &drive_bg,
-                &db_bg,
-                &mp_bg,
-                &paused_bg,
-                &mode_bg,
-                &policy_bg,
-                &notify_bg,
-            )
-            .await;
+            if !expired {
+                run_sync_cycle(
+                    &weak,
+                    &drive_bg,
+                    &db_bg,
+                    &mp_bg,
+                    &paused_bg,
+                    &mode_bg,
+                    &policy_bg,
+                    &notify_bg,
+                )
+                .await;
+            }
         });
     } else {
         window.set_current_page(0);

@@ -88,12 +88,12 @@ pub fn clear_credentials() -> Result<()> {
     Ok(())
 }
 
-/// Refreshes an access token using a stored refresh_token, or runs interactive
-/// browser PKCE login if no refresh_token is stored yet.
-pub async fn get_or_login(
+/// Tries to refresh an `access_token` silently using the stored `refresh_token`.
+/// Returns `Ok(None)` if no token is stored or if the 7-day Testing token expired.
+pub async fn refresh_only(
     client_id: &str,
     client_secret: Option<&str>,
-) -> Result<PkceToken> {
+) -> Result<Option<PkceToken>> {
     if let Some(refresh) = load_refresh_token()? {
         tracing::debug!("Found stored refresh_token in keyring; refreshing access_token");
         let client = build_oauth_client(client_id, client_secret, None)?;
@@ -106,17 +106,29 @@ pub async fn get_or_login(
                 if let Some(new_refresh) = resp.refresh_token() {
                     let _ = keyring_set(KEYRING_REFRESH_USER, new_refresh.secret());
                 }
-                return Ok(PkceToken {
+                return Ok(Some(PkceToken {
                     access_token: resp.access_token().secret().clone(),
                     expires_in_secs: resp.expires_in().map(|d| d.as_secs()).unwrap_or(3600),
-                });
+                }));
             }
             Err(e) => {
-                tracing::warn!("Stored refresh_token failed ({e}); starting interactive login");
+                tracing::warn!("Stored refresh_token failed/expired ({e})");
+                return Ok(None);
             }
         }
     }
+    Ok(None)
+}
 
+/// Refreshes an access token using a stored refresh_token, or runs interactive
+/// browser PKCE login if no valid refresh_token is available.
+pub async fn get_or_login(
+    client_id: &str,
+    client_secret: Option<&str>,
+) -> Result<PkceToken> {
+    if let Some(tok) = refresh_only(client_id, client_secret).await? {
+        return Ok(tok);
+    }
     interactive_pkce_login(client_id, client_secret).await
 }
 
